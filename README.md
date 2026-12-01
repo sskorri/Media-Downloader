@@ -1,3 +1,9 @@
+# Media Downloader
+
+Download media from supported sites, convert local photos, or make animated GIFs from video clips.
+
+[Download the Windows ZIP](https://github.com/sskorri/Media-Downloader/releases/latest/download/MediaDownloder.zip) · [Supported sites](#supported-links) · [Converter formats and examples](#convert-local-files)
+
 ## Windows desktop app
 
 Open `Media Downloader.exe` beside `cli.py` to launch the desktop app. It uses a local `.venv`, your installed media tools, and Microsoft Edge WebView2. Keep the EXE beside the app files when you move it.
