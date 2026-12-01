@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 from src import storage
 from src.downloads import DownloadControl, DownloadResult, detect_platform, download_single, site_folder
 from ui.explorer import reveal_in_folder
+from ui.conversion_controller import ConversionController
 
 
 def _display_dir(path: Path) -> str:
@@ -47,6 +48,7 @@ class QueueItem:
 
 class GuiController:
     def __init__(self):
+        self.conversion = ConversionController()
         self._lock = RLock()
         self._closed = False
         self._items: dict[int, QueueItem] = {}
@@ -90,7 +92,7 @@ class GuiController:
                 "theme": self._preferences["theme"], "dir": _display_dir(self._destination),
                 "par": self._preferences["parallel"], "thr": self._preferences["threads"],
                 "items": [item.snapshot() for item in self._items.values()], "hist": list(self._history),
-                "preview": preview,
+                "preview": preview, "conversion": self.conversion.snapshot(),
             }
 
     def enqueue(self, urls, video=False):
@@ -210,5 +212,6 @@ class GuiController:
             active = list(self._active.values())
         for control, _ in active:
             control.cancel()
+        self.conversion.shutdown()
         for _, worker in active:
             worker.join()

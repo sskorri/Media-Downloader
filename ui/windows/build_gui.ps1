@@ -122,7 +122,7 @@ if (!(Test-Path -LiteralPath (Join-Path $data 'settings.json'))) {
 }
 
 $privatePython = Join-Path $runtime 'python.exe'
-& $privatePython -I -B -c "import sys,pathlib,webview,clr,yt_dlp,importlib.util;assert importlib.util.find_spec('spotdl');assert pathlib.Path(webview.__file__).is_relative_to(sys.prefix);assert pathlib.Path(yt_dlp.__file__).is_relative_to(sys.prefix)"
+& $privatePython -I -B -c "import sys,pathlib,webview,clr,yt_dlp,importlib.util;from PIL import features;from src.conversion.images import convert_image;from src.conversion.video_to_gif import convert_video_to_gif;assert features.check('avif');assert importlib.util.find_spec('spotdl');assert pathlib.Path(webview.__file__).is_relative_to(sys.prefix);assert pathlib.Path(yt_dlp.__file__).is_relative_to(sys.prefix)"
 if ($LASTEXITCODE -ne 0) { throw 'The private runtime failed its import check.' }
 & $privatePython -I -B -m ui.gui --help | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'The packaged GUI entry point failed its import check.' }

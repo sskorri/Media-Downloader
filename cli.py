@@ -2,6 +2,7 @@
 """Download media from the command line, a batch file, or a synced queue."""
 
 import argparse
+import sys
 from pathlib import Path
 
 from src.runtime import use_project_python
@@ -24,7 +25,8 @@ console = Console(markup=False, highlight=False)
 
 
 def parse_args(argv=None):
-    parser = argparse.ArgumentParser(description="Download media with yt-dlp or spotDL.")
+    parser = argparse.ArgumentParser(description="Download media with yt-dlp or spotDL.",
+                                     epilog="To convert local files, run cli.py convert --help.")
     parser.add_argument("urls", nargs="*", help="One or more URLs to download")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("-b", "--batch", type=Path, help="Read URLs from a text file")
@@ -60,9 +62,44 @@ def download(urls, *, video_mode=False, threads=4, parallel=1):
     return exit_code
 
 
+def convert_files(argv):
+    from src.conversion.images import convert_image
+    from src.conversion.video_to_gif import convert_video_to_gif
+
+    parser = argparse.ArgumentParser(prog="cli.py convert", description="Convert local media files.")
+    modes = parser.add_subparsers(dest="mode", required=True)
+    photo = modes.add_parser("photo", help="Convert still photos")
+    photo.add_argument("files", type=Path, nargs="+", help="JPG, PNG, static WebP or AVIF, BMP, or single-page TIFF")
+    photo.add_argument("--to", dest="format", choices=("jpg", "png", "webp", "avif"), required=True)
+    photo.add_argument("--quality", type=int, default=90)
+    photo.add_argument("--background", default="#ffffff", help="JPEG background color for transparent pixels")
+    photo.add_argument("--lossless", action="store_true", help="Use lossless WebP encoding")
+    gif = modes.add_parser("gif", help="Convert a video clip to an animated GIF")
+    gif.add_argument("files", type=Path, nargs="+", help="MP4, MOV, WebM or MKV video files")
+    gif.add_argument("--start", type=float, default=0, help="Start time in seconds")
+    gif.add_argument("--end", type=float, help="End time in seconds (defaults to the end of the clip)")
+    gif.add_argument("--width", type=int, default=480)
+    gif.add_argument("--fps", type=int, default=12)
+    options = vars(parser.parse_args(argv))
+    mode, files = options.pop("mode"), options.pop("files")
+    converter = convert_image if mode == "photo" else convert_video_to_gif
+    destination = storage.read_download_dir() / "Converted"
+    failed = False
+    for file in files:
+        try:
+            console.print(f"Saved {converter(file, destination, **options)}")
+        except (OSError, ValueError, RuntimeError) as error:
+            console.print(f"{file}: {error}", style="red")
+            failed = True
+    return int(failed)
+
+
 def main(argv=None):
-    args = parse_args(argv)
+    argv = sys.argv[1:] if argv is None else argv
     try:
+        if argv[:1] == ["convert"]:
+            return convert_files(argv[1:])
+        args = parse_args(argv)
         if args.set_download_dir is not None:
             console.print(f"Download directory: {storage.set_download_dir(args.set_download_dir)}")
         elif args.settings:

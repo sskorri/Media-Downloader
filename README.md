@@ -29,6 +29,25 @@ After building, run `python ui/windows/package_release.py` to create `dist/Media
 
 To build for a PC without Python or the media tools, use `.\ui\windows\build_gui.ps1 -BundleRuntime` followed by `python ui/windows/package_release.py --bundle-runtime`. This produces a separate `dist/Media-Downloader-Windows-x64-Full.zip`. Both editions use the PC’s WebView2 installation.
 
+## Convert local files
+
+Open **Convert**, choose one or more files, select the output settings and start the conversion. The tab follows the current light or dark theme. Completed files appear in the **Converted** folder inside your configured media directory. When a name is already taken, the app saves the next numbered copy.
+
+| Mode | Input | Output and controls |
+| --- | --- | --- |
+| Photo | JPG/JPEG, PNG, still WebP, still AVIF, BMP, single-page TIFF (`.tif` or `.tiff`) | JPG, PNG, WebP or AVIF. Choose the JPEG background for transparency, adjust lossy quality, or select lossless WebP. |
+| Animated GIF | MP4, MOV, WebM, MKV | Looping GIF. Set the start and end in seconds, maximum width and frame rate. A blank end uses the rest of each clip. |
+
+Photos keep their display orientation. PNG and lossless WebP are useful when saving transparent graphics. The photo converter flags animated images and multi-page TIFFs and continues with the next file in the batch. Pillow handles photo conversion locally. GIF conversion uses the same FFmpeg and ffprobe executables as the downloader.
+
+For 16-bit grayscale TIFF scans, choose PNG to retain the sample depth. Scientific TIFFs with signed integer or floating-point samples require a choice of display range and are unsupported.
+
+```powershell
+python cli.py convert photo "cover.webp" --to jpg --quality 92
+python cli.py convert photo "scan.tif" "screenshot.bmp" --to png
+python cli.py convert gif "clip.webm" --start 1.5 --end 4 --width 480 --fps 12
+```
+
 ## Supported links
 
 The GUI and CLI accept the same links. Choose **Video** in the GUI or use `-v` in the CLI to keep video. **Audio** saves the soundtrack as an MP3 when the source has audio.
@@ -147,7 +166,7 @@ Saving the destination creates both the download folder and the project's `data/
 
 You can also supply an absolute path such as `D:\Music`. The setting applies to future direct, batch, and queue downloads. Both archives stay with the project when you change the download directory. Paths inside the project are saved relative to the project, so subsequent commands work from another directory.
 
-The project keeps settings in `data/settings.json` and stores history, download archives, backend configuration, caches, and conversion files under `data/`. The default queue is `data/download_queue.txt`. Use `--cron --queue-file PATH` for a queue synced elsewhere.
+The project keeps settings in `data/settings.json` and stores history, download archives, backend configuration, caches, and downloader scratch files under `data/`. The default queue is `data/download_queue.txt`. Use `--cron --queue-file PATH` for a queue synced elsewhere.
 
 When present, earlier home-directory history and archive files are copied into `data/` on first use. If the project queue is absent, `--cron` can still consume an existing `~/download_queue.txt`.
 

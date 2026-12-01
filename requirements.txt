@@ -1,3 +1,4 @@
 yt-dlp[default]
 spotdl>=4.6,<5
 rich
+Pillow>=12.0

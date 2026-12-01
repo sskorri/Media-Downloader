@@ -54,12 +54,15 @@ internal static class Launcher
             {
                 DateTime requirements = new[] { Path.Combine(root, "requirements.txt"),
                     Path.Combine(root, "ui", "requirements.txt") }.Select(File.GetLastWriteTimeUtc).Max();
-                if (File.Exists(pythonw) && File.Exists(ready) && File.GetLastWriteTimeUtc(ready) >= requirements)
+                const string environmentVersion = "2";
+                if (File.Exists(pythonw) && File.Exists(ready) && File.GetLastWriteTimeUtc(ready) >= requirements
+                    && File.ReadAllText(ready) == environmentVersion)
                     return pythonw;
 
                 // Source checkouts may already have an initialized environment.
                 bool installed = File.Exists(python) && File.Exists(pythonw) && !File.Exists(ready)
-                    && Run(python, "-I -B -c \"import importlib.util as u; " +
+                    && Run(python, "-I -B -c \"import importlib.util as u; from PIL import features, __version__; " +
+                        "assert int(__version__.split('.')[0]) >= 12 and features.check('avif'); " +
                         "assert all(u.find_spec(n) for n in ('webview','clr','yt_dlp','rich','spotdl'))\"", root, false) == 0;
                 if (!installed)
                 {
@@ -68,7 +71,7 @@ internal static class Launcher
                         throw new ApplicationException("Setup could not prepare the local Python environment. " +
                             "Open a terminal in the app folder and run ui\\windows\\setup.cmd for details.");
                 }
-                File.WriteAllText(ready, "");
+                File.WriteAllText(ready, environmentVersion);
                 return pythonw;
             }
             finally { setupLock.ReleaseMutex(); }

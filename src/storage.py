@@ -20,7 +20,7 @@ QUEUE_NAME = "download_queue.txt"
 DEFAULT_QUEUE_FILE = STATE_DIR / QUEUE_NAME
 
 
-def _move_if_missing(source: Path, destination: Path) -> None:
+def move_if_missing(source: Path, destination: Path) -> None:
     """Publish a complete file without replacing another process's file."""
     if os.name == "nt":
         source.rename(destination)  # Windows rename fails if the target exists.
@@ -40,7 +40,7 @@ def _import_legacy_file(old_name: str, new_name: str) -> Path:
         staged = Path(temporary) / new_name
         shutil.copyfile(original, staged)
         try:
-            _move_if_missing(staged, destination)
+            move_if_missing(staged, destination)
         except FileExistsError:
             pass  # Another invocation has already imported this file.
     return destination
@@ -209,7 +209,7 @@ def claimed_queue(path: Path):
         yield read_urls(processing)
     except BaseException as exc:
         try:
-            _move_if_missing(processing, path)
+            move_if_missing(processing, path)
         except OSError:
             raise OSError(f"Queue interrupted. Its unconsumed snapshot is at {processing}") from exc
         raise

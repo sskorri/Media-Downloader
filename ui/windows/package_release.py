@@ -24,7 +24,7 @@ def package_release(dist: Path, *, bundle_runtime: bool = False) -> Path:
             "ui/index.html", "ui/requirements.txt", "ui/windows/setup.cmd",
         )
     ]
-    for pattern in ("src/*.py", "ui/*.py", "ui/assets/**/*"):
+    for pattern in ("src/**/*.py", "ui/*.py", "ui/assets/**/*"):
         app_files.extend(path for path in sorted(project.glob(pattern)) if path.is_file())
 
     dist.mkdir(parents=True, exist_ok=True)

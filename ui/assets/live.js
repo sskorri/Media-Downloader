@@ -28,8 +28,9 @@ class Component extends DesktopWindow {
         const serialized = JSON.stringify(snapshot);
         if (serialized === this.lastSnapshot) return;
         this.lastSnapshot = serialized;
-        const {theme, dir, par, thr, items, hist, preview} = snapshot;
+        const {theme, dir, par, thr, items, hist, preview, conversion} = snapshot;
         const update = {theme, dir, par, thr, items, hist, preview};
+        if (conversion) update.conversion = conversion;
         if (this.state.draft === this.state.dir) update.draft = dir;
         this.setState(update);
     }
@@ -73,6 +74,35 @@ class Component extends DesktopWindow {
             if (onError) onError(message);
             else this.flash(message);
         }).finally(() => { this.pendingWrites--; });
+    }
+
+    conversionRequest(method, args) {
+        if (this.conversionPending) return;
+        this.conversionPending = true;
+        this.pendingWrites++;
+        this.revision++;
+        this.setState({cvPending:true, cvError:""});
+        this.writes = this.writes.then(async () => {
+            if (!this.mounted) return;
+            const api = window.pywebview?.api;
+            if (!api?.[method]) throw new Error("The desktop connection is not ready yet.");
+            const result = await api[method](...args);
+            if (!this.mounted) return;
+            if (result?.error) throw new Error(result.error);
+            if (method === "pick_conversion_files") {
+                if (result.length) this.setState(s => ({
+                    cvSelections:{...s.cvSelections, [args[0]]:result}
+                }));
+            } else {
+                this.setState({conversion:result});
+            }
+        }).catch(error => {
+            if (this.mounted) this.setState({cvError:error.message || String(error)});
+        }).finally(() => {
+            this.pendingWrites--;
+            this.conversionPending = false;
+            if (this.mounted) this.setState({cvPending:false});
+        });
     }
 
     renderVals() {

@@ -53,6 +53,24 @@ class DownloadApi(WindowControls):
     def action(self, id, action):
         return self._controller.action(id, action)
 
+    def pick_conversion_files(self, kind):
+        from webview import FileDialog
+
+        filters = {
+            "image": "Photos (*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff;*.webp;*.avif)",
+            "gif": "Videos (*.mp4;*.mov;*.webm;*.mkv)",
+        }
+        if kind not in filters:
+            raise ValueError("Choose a conversion type.")
+        paths = self._window.create_file_dialog(FileDialog.OPEN, allow_multiple=True, file_types=(filters[kind],))
+        return self._controller.conversion.selected(kind, paths) if paths else []
+
+    def start_conversion(self, kind, paths, options):
+        return self._controller.conversion.start(kind, paths, options)
+
+    def conversion_action(self, action):
+        return self._controller.conversion.action(action)
+
     def clear_finished(self):
         return self._controller.clear_finished()
 
