@@ -15,6 +15,17 @@ def _display_dir(path: Path) -> str:
     return path.relative_to(storage.PROJECT_DIR).as_posix() if path.is_relative_to(storage.PROJECT_DIR) else str(path)
 
 
+def _history_row(entry):
+    base = {"ok": entry["status"] == "success", "time": entry["timestamp"][:16].replace("T", " "),
+            "tool": entry["tool"]}
+    if entry.get("kind") != "conversion":
+        return {**base, "kind": "download", "url": entry["url"]}
+    output = storage.PROJECT_DIR / entry["path"] if entry["path"] else None
+    return {**base, "kind": "conversion", "sourcePath": str(storage.PROJECT_DIR / entry["sourcePath"]),
+            "path": str(output) if output else "", "name": output.name if output else "",
+            "inputBytes": entry.get("inputBytes"), "outputBytes": entry.get("outputBytes"), "error": entry["error"]}
+
+
 def _media_url(value: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError("Enter a media link.")
@@ -68,11 +79,7 @@ class GuiController:
         except FileNotFoundError:
             version = None
         if version != self._history_version:
-            self._history = [
-                {"ok": entry["status"] == "success", "time": entry["timestamp"][:16].replace("T", " "),
-                 "tool": entry["tool"], "url": entry["url"]}
-                for entry in reversed(storage.recent_history())
-            ]
+            self._history = [_history_row(entry) for entry in reversed(storage.recent_history())]
             self._history_version = version
 
     def snapshot(self, input_url=""):

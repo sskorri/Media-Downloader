@@ -59,6 +59,8 @@ class DownloadApi(WindowControls):
         filters = {
             "image": "Photos (*.jpg;*.jpeg;*.png;*.bmp;*.tif;*.tiff;*.webp;*.avif)",
             "gif": "Videos (*.mp4;*.mov;*.webm;*.mkv)",
+            "webp": "Animated images and videos (*.gif;*.apng;*.png;*.webp;*.mp4;*.mov;*.webm;*.mkv)",
+            "audio": "Videos (*.mp4;*.mov;*.webm;*.mkv)",
         }
         if kind not in filters:
             raise ValueError("Choose a conversion type.")

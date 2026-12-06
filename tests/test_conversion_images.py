@@ -45,6 +45,21 @@ class PhotoConversionTests(unittest.TestCase):
             for actual, expected in zip(pixel, (128, 0, 127)):
                 self.assertAlmostEqual(actual, expected, delta=3)
 
+    def test_png_compression_changes_file_size_and_keeps_pixels(self):
+        source = self.root / "solid.png"
+        image = Image.new("RGBA", (240, 180), (10, 20, 30, 70))
+        image.save(source)
+        fast = convert_image(source, self.output, "png", png_compression=0)
+        small = convert_image(source, self.output, "png", png_compression=9)
+        self.assertLess(small.stat().st_size, fast.stat().st_size)
+        for path in (fast, small):
+            with Image.open(path) as result:
+                self.assertEqual(result.tobytes(), image.tobytes())
+        with self.assertRaisesRegex(ValueError, "0 to 9"):
+            convert_image(source, self.output, "png", png_compression=10)
+        with self.assertRaisesRegex(ValueError, "only to PNG"):
+            convert_image(source, self.output, "jpg", png_compression=3)
+
     def test_bmp_and_tiff_are_inputs_only(self):
         photo = Image.new("RGB", (3, 2), "#ff0000")
         photo.putpixel((0, 0), (0, 0, 255))
@@ -105,6 +120,31 @@ class PhotoConversionTests(unittest.TestCase):
         with Image.open(path) as result:
             self.assertEqual(result.getpixel((0, 0))[3], 0)
             self.assertEqual(result.getpixel((1, 0)), (128, 128, 128, 255))
+
+    def test_max_long_edge_preserves_orientation_depth_and_small_images(self):
+        source = self.root / "portrait.tiff"
+        Image.new("I;16B", (60, 30), 40960).save(source, tiffinfo={274: 6})
+        for cap, size in ((None, (30, 60)), (20, (10, 20)), (100, (30, 60))):
+            with self.subTest(cap=cap):
+                out = convert_image(source, self.output, "png", max_long_edge=cap)
+                with Image.open(out) as result:
+                    self.assertEqual(result.size, size)
+                    self.assertEqual(result.getpixel((0, 0)), 40960)
+        with self.assertRaisesRegex(ValueError, "positive"):
+            convert_image(source, self.output, "png", max_long_edge=0)
+
+    def test_resized_palette_preserves_transparent_edges(self):
+        source = self.root / "palette.png"
+        frame = Image.new("P", (24, 12), 0)
+        frame.putpalette([0, 0, 0, 255, 0, 0])
+        frame.paste(1, (8, 0, 24, 12))
+        frame.save(source, transparency=0)
+        out = convert_image(source, self.output, "png", max_long_edge=12)
+        with Image.open(out) as result:
+            rgba = result.convert("RGBA")
+            self.assertEqual(rgba.getpixel((0, 3))[3], 0)
+            self.assertEqual(rgba.getpixel((10, 3)), (255, 0, 0, 255))
+            self.assertTrue(any(0 < rgba.getpixel((x, 3))[3] < 255 for x in range(12)))
 
     def test_concurrent_names_preserve_source_and_cancel_leaves_no_partials(self):
         source = self.root / "image.png"

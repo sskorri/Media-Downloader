@@ -1,6 +1,6 @@
 # Media Downloader
 
-Download media from supported sites, convert local photos, or make animated GIFs from video clips.
+Download media from supported sites, resize photos, make GIFs and animated WebPs, or extract audio from local videos.
 
 [Download the Windows ZIP](https://github.com/sskorri/Media-Downloader/releases/latest/download/MediaDownloder.zip) · [Supported sites](#supported-links) · [Converter formats and examples](#convert-local-files)
 
@@ -41,18 +41,38 @@ Open **Convert**, choose one or more files, select the output settings and start
 
 | Mode | Input | Output and controls |
 | --- | --- | --- |
-| Photo | JPG/JPEG, PNG, still WebP, still AVIF, BMP, single-page TIFF (`.tif` or `.tiff`) | JPG, PNG, WebP or AVIF. Choose the JPEG background for transparency, adjust lossy quality, or select lossless WebP. |
-| Animated GIF | MP4, MOV, WebM, MKV | Looping GIF. Set the start and end in seconds, maximum width and frame rate. A blank end uses the rest of each clip. |
+| Photo | JPG/JPEG, PNG, still WebP, still AVIF, BMP, single-page TIFF (`.tif` or `.tiff`) | JPG, PNG, WebP or AVIF. Keep Original size or set one maximum long edge for the batch. Choose the JPEG background, lossy quality, lossless WebP or the PNG compression level. |
+| Animated GIF | MP4, MOV, WebM, MKV | Set the start and end in seconds, maximum width, frame rate, palette size, dithering and playback count. A blank end uses the rest of each clip. |
+| Animated WebP from an image | Animated GIF, APNG (`.png` or `.apng`), animated WebP | Defaults to lossless at original size. Keeps frame delays, transparency and loop behavior. An optional maximum long edge fits the animation within the requested dimensions. |
+| Animated WebP from video | MP4, MOV, WebM, MKV | Defaults to lossy WebP, 480 px maximum width, 12 fps and continuous looping. Choose a trim, width, custom or original frame rate, and one play, continuous looping or a total play count. |
+| Audio from video | MP4, MOV, WebM, MKV | Keep original audio, MP3 or PCM WAV. Each video starts with its default audio track, falling back to its first track. You can change the selection for an individual file. MP3 offers variable bitrate quality. WAV offers 16, 24 or 32-bit integer PCM. |
 
-Photos keep their display orientation. PNG and lossless WebP are useful when saving transparent graphics. The photo converter flags animated images and multi-page TIFFs and continues with the next file in the batch. Pillow handles photo conversion locally. GIF conversion uses the same FFmpeg and ffprobe executables as the downloader.
+GIFs default to 480 px maximum width, 12 fps, a 256-color palette, Sierra Lite dithering and continuous looping. Choose 4 to 256 palette colors and a dithering method, including None. Fewer colors can work well for flat UI artwork. Dithering can smooth gradients. Playback can run once, continuously or for a specified number of plays.
+
+For a batch with multiple animation types, automatic compression chooses lossless for animated images and lossy for videos. Choose either mode explicitly to override it. The quality control applies to lossy WebP. An APNG with a separate poster image uses its animation sequence. The converter displays the source size and the actual saved size for each completed file.
+
+Open **History** or run `python cli.py --history` to see the latest 20 download and conversion attempts across the desktop app and CLI. Each file in a conversion batch gets its own entry, with the source and saved file sizes on success or the error on failure. Entries stay in the app’s `data/` folder between sessions. Conversion history starts with the first conversion you run on this version.
+
+**Keep original audio** copies the selected encoded stream into a compatible file such as M4A for AAC or `.opus` for Opus. A video without audio or a stream without a supported copy format gets an individual error. MP3 uses variable bitrate encoding with quality 0 (highest) through 9. The default is 2. WAV defaults to 24-bit integer PCM. The converter uses Pillow, FFmpeg and ffprobe. For animated WebP, the FFmpeg build must include the `libwebp_anim` encoder.
+
+PNG compression ranges from 0 (fastest) to 9 (most compression) and defaults to 6. Every level preserves the same pixels. Photos keep their display orientation. PNG and lossless WebP are useful when saving transparent graphics. The photo converter flags animated images and multi-page TIFFs and continues with the next file in the batch. Pillow handles photo conversion locally. GIF conversion uses the same FFmpeg and ffprobe executables as the downloader.
 
 For 16-bit grayscale TIFF scans, choose PNG to retain the sample depth. Scientific TIFFs with signed integer or floating-point samples require a choice of display range and are unsupported.
 
 ```powershell
 python cli.py convert photo "cover.webp" --to jpg --quality 92
-python cli.py convert photo "scan.tif" "screenshot.bmp" --to png
-python cli.py convert gif "clip.webm" --start 1.5 --end 4 --width 480 --fps 12
+python cli.py convert photo "scan.tif" "screenshot.bmp" --to png --png-compression 9
+python cli.py convert photo "portrait.jpg" "landscape.jpg" --to webp --max-long-edge 1920
+python cli.py convert gif "clip.webm" --start 1.5 --end 4 --width 480 --fps 12 --colors 128 --dither bayer --plays 3
+python cli.py convert webp "spinner.apng" "button.gif" --max-long-edge 480
+python cli.py convert webp "transition.mov" --fps original --plays 3 --lossy --quality 85
+python cli.py convert audio "game.mkv" --list-tracks
+python cli.py convert audio "game.mkv" "intro.mp4" --to original --track "game.mkv" 2
+python cli.py convert audio "song.webm" --to mp3 --mp3-quality 2
+python cli.py convert audio "voice.mov" --to wav --wav-depth 16
 ```
+
+For `--track`, use a stream index from `--list-tracks`. The override applies to the named file only. With `--plays`, zero loops continuously and three plays the clip three times in total.
 
 ## Supported links
 
@@ -76,7 +96,7 @@ Support depends on the installed yt-dlp version and what a site makes available 
 The standard way to download media, using "free" online converter websites is fundamentally broken. Most of those sites are riddled with pop-up ads, and aggressive tracking.
 I wanted a way to download media that was:
 
-1. **Private:** The tool keeps its settings and download history locally. The download engines contact the media and metadata providers.
+1. **Private:** The tool keeps its settings, download history and conversion history locally. The download engines contact the media and metadata providers.
 2. **Transparent:** No hidden redirects or malware.
 3. **Local:** The tool runs on my machine, using my credentials, and saves files directly to my folders.
 
@@ -91,7 +111,7 @@ I wanted a way to download media that was:
 
 * **Format Flexibility:** Downloads audio by default (mp3); optional video mode.
 * **Download folders.** New downloads use the site in the link you submit, for example `media/Instagram/<uploader>/`, `media/TikTok/<uploader>/`, `media/Facebook/<uploader>/`, `media/Twitch/<uploader>/`, `media/Kick/<uploader>/`, or `media/SoundCloud/<uploader>/`. Other sites use their hostname when there is no named folder. Spotify keeps its list folder and artist/title filenames. Site folders are created as downloads write their files. Updating the app leaves earlier downloads in place and continues to honor the existing audio and video archives.
-* **Archive and history:** yt-dlp keeps separate MP3 and video archives. You can download both formats for the same link in either order. Repeating a download in the same mode skips IDs already in that mode's archive. The history log records successes and failures from both engines.
+* **Archive and history:** yt-dlp keeps separate MP3 and video archives. You can download both formats for the same link in either order. Repeating a download in the same mode skips IDs already in that mode's archive. Downloads and local conversions share the same history log.
 * **Batch/Queue Support:** Process lists of links or run it as a background job via a synced `.txt` file (perfect for syncing with phone apps like Syncthing).
 * **Parallel Downloads:** Supports concurrent downloads to speed up large playlists.
 
@@ -150,7 +170,7 @@ python cli.py --cron
 
 ```
 
-Show last 20 downloads:
+Show the latest 20 download and conversion attempts
 
 ```bash
 python cli.py --history

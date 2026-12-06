@@ -49,6 +49,25 @@ class GifConversionTests(unittest.TestCase):
         with Image.open(result) as gif:
             self.assertEqual(gif.size, (48, 96))
 
+    def test_palette_dithering_and_total_plays_affect_the_saved_gif(self):
+        options = {"end": 0.5, "fps": 8, "colors": 8}
+        plain = convert_video_to_gif(self.source, self.destination, dither="none", plays=1, **options)
+        ordered = convert_video_to_gif(self.source, self.destination, dither="bayer", plays=3, **options)
+        with Image.open(plain) as once, Image.open(ordered) as three:
+            self.assertNotIn("loop", once.info)
+            self.assertEqual(three.info["loop"], 2)
+            first, second = once.convert("RGB"), three.convert("RGB")
+            self.assertLessEqual(len(first.getcolors()), 8)
+            self.assertLessEqual(len(second.getcolors()), 8)
+            self.assertNotEqual(first.tobytes(), second.tobytes())
+
+    def test_invalid_gif_settings_leave_no_output(self):
+        for options in ({"colors": 3}, {"colors": 257}, {"colors": True}, {"dither": "unknown"},
+                        {"plays": -1}, {"plays": 65536}, {"plays": True}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                convert_video_to_gif(self.source, self.destination, **options)
+        self.assertFalse(self.destination.exists())
+
     def test_trimmed_webm_mkv_and_unindexed_webm_select_the_video_track(self):
         for suffix, codec, live in ((".webm", "libvpx-vp9", False), (".MKV", "ffv1", False),
                                     (".webm", "libvpx-vp9", True)):

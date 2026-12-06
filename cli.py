@@ -31,7 +31,7 @@ def parse_args(argv=None):
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("-b", "--batch", type=Path, help="Read URLs from a text file")
     modes.add_argument("--cron", action="store_true", help="Process the synced queue once")
-    modes.add_argument("--history", action="store_true", help="Show the last 20 download attempts")
+    modes.add_argument("--history", action="store_true", help="Show the last 20 download and conversion attempts")
     modes.add_argument("--settings", action="store_true", help="Show the active paths")
     modes.add_argument("--set-download-dir", metavar="DIR", help="Save the destination for future downloads")
     parser.add_argument("-v", "--video", action="store_true", help="Keep video on yt-dlp downloads")
@@ -63,8 +63,10 @@ def download(urls, *, video_mode=False, threads=4, parallel=1):
 
 
 def convert_files(argv):
+    from src.conversion.animated_webp import convert_animated_webp
+    from src.conversion.audio import convert_video_to_audio, probe_audio_tracks
     from src.conversion.images import convert_image
-    from src.conversion.video_to_gif import convert_video_to_gif
+    from src.conversion.video_to_gif import GIF_DITHERS, convert_video_to_gif
 
     parser = argparse.ArgumentParser(prog="cli.py convert", description="Convert local media files.")
     modes = parser.add_subparsers(dest="mode", required=True)
@@ -72,25 +74,84 @@ def convert_files(argv):
     photo.add_argument("files", type=Path, nargs="+", help="JPG, PNG, static WebP or AVIF, BMP, or single-page TIFF")
     photo.add_argument("--to", dest="format", choices=("jpg", "png", "webp", "avif"), required=True)
     photo.add_argument("--quality", type=int, default=90)
+    photo.add_argument("--png-compression", type=int, metavar="0-9",
+                       help="Lossless PNG compression level (default 6, 0 fastest, 9 most compression)")
     photo.add_argument("--background", default="#ffffff", help="JPEG background color for transparent pixels")
     photo.add_argument("--lossless", action="store_true", help="Use lossless WebP encoding")
+    photo.add_argument("--max-long-edge", type=int, help="Shrink images to this many pixels on their longest side")
     gif = modes.add_parser("gif", help="Convert a video clip to an animated GIF")
     gif.add_argument("files", type=Path, nargs="+", help="MP4, MOV, WebM or MKV video files")
-    gif.add_argument("--start", type=float, default=0, help="Start time in seconds")
-    gif.add_argument("--end", type=float, help="End time in seconds (defaults to the end of the clip)")
-    gif.add_argument("--width", type=int, default=480)
     gif.add_argument("--fps", type=int, default=12)
+    gif.add_argument("--colors", type=int, default=256, help="Maximum GIF palette size, 4 to 256 colors")
+    gif.add_argument("--dither", choices=GIF_DITHERS, default="sierra2_4a", help="GIF dithering method")
+    gif.add_argument("--plays", type=int, default=0, help="Total GIF plays, 1 to 65535, or 0 to loop forever")
+    animation = modes.add_parser("webp", help="Export an animated WebP from an animation or video")
+    animation.add_argument("files", type=Path, nargs="+", help="Animated GIF, PNG/APNG, WebP or video files")
+    animation.add_argument("--max-long-edge", type=int, help="Optional pixel cap for animated image inputs")
+    animation.add_argument("--fps", default="12", help="Video frame rate or 'original' for source timing")
+    animation.add_argument("--plays", type=int, default=0, help="Video playback count (0 loops forever)")
+    animation.add_argument("--quality", type=int, default=80, help="Lossy WebP quality (1–100)")
+    compression = animation.add_mutually_exclusive_group()
+    compression.add_argument("--lossless", dest="lossless", action="store_true")
+    compression.add_argument("--lossy", dest="lossless", action="store_false")
+    animation.set_defaults(lossless=None)
+    for mode in (gif, animation):
+        mode.add_argument("--start", type=float, default=0, help="Video start time in seconds")
+        mode.add_argument("--end", type=float, help="Video end time in seconds (defaults to the end)")
+        mode.add_argument("--width", type=int, default=480, help="Maximum video width in pixels")
+    audio = modes.add_parser("audio", help="Extract one audio track from each local video")
+    audio.add_argument("files", type=Path, nargs="+", help="MP4, MOV, WebM or MKV video files")
+    audio.add_argument("--to", dest="format", choices=("original", "mp3", "wav"), default="original")
+    audio.add_argument("--mp3-quality", type=int, metavar="0-9", help="MP3 VBR quality (0 highest, default 2)")
+    audio.add_argument("--wav-depth", type=int, choices=(16, 24, 32), help="WAV PCM bit depth (default 24)")
+    audio.add_argument("--list-tracks", action="store_true", help="Show stream indices and exit")
+    audio.add_argument("--track", nargs=2, action="append", default=[], metavar=("FILE", "INDEX"),
+                       help="Select a stream index for one input file (repeatable)")
     options = vars(parser.parse_args(argv))
     mode, files = options.pop("mode"), options.pop("files")
-    converter = convert_image if mode == "photo" else convert_video_to_gif
+    if mode == "webp":
+        try:
+            options["fps"] = None if options["fps"].lower() == "original" else int(options["fps"])
+        except ValueError:
+            animation.error("--fps must be a whole number or 'original'")
+    list_tracks = options.pop("list_tracks", False)
+    tracks = {}
+    for name, index in options.pop("track", []):
+        path = Path(name).resolve()
+        if path not in {file.resolve() for file in files} or not index.isascii() or not index.isdecimal():
+            audio.error("--track requires an input filename and a nonnegative stream index")
+        tracks[path] = int(index)
+    converter = {"photo": convert_image, "gif": convert_video_to_gif, "webp": convert_animated_webp,
+                 "audio": convert_video_to_audio}[mode]
     destination = storage.read_download_dir() / "Converted"
     failed = False
     for file in files:
+        before = after = None
+        error = ""
         try:
-            console.print(f"Saved {converter(file, destination, **options)}")
-        except (OSError, ValueError, RuntimeError) as error:
-            console.print(f"{file}: {error}", style="red")
+            if list_tracks:
+                streams = probe_audio_tracks(file)
+                console.print(f"{file} ({len(streams)} audio tracks)")
+                for stream in streams:
+                    marker = " (default)" if stream["default"] else ""
+                    console.print(f"  [{stream['index']}] {stream['label']}{marker}", markup=False)
+                continue
+            kwargs = {**options, "track": tracks.get(file.resolve())} if mode == "audio" else options
+            before = file.stat().st_size
+            result = converter(file, destination, **kwargs)
+            after = result.stat().st_size
+            console.print(f"Saved {result} ({before:,} B -> {after:,} B)", markup=False)
+        except (OSError, ValueError, RuntimeError) as exc:
+            result = None
+            error = str(exc) or type(exc).__name__
+            console.print(f"{file}: {error}", style="red", markup=False)
             failed = True
+            if list_tracks:
+                continue
+        try:
+            storage.log_conversion(mode, file, result, input_bytes=before, output_bytes=after, error=error)
+        except OSError as exc:
+            console.print(f"Could not save this entry to History: {exc}", style="yellow", markup=False)
     return int(failed)
 
 
@@ -112,7 +173,15 @@ def main(argv=None):
                 console.print("No history yet.")
             for entry in entries:
                 label = "OK  " if entry["status"] == "success" else "FAIL"
-                console.print(f"{label} {entry['timestamp'][:19]} {entry['tool']:>8} {entry['url']}")
+                if entry.get("kind") == "conversion":
+                    detail = entry["path"] or entry["error"]
+                    target = f"{entry['sourcePath']} -> {detail}"
+                    before, after = entry.get("inputBytes"), entry.get("outputBytes")
+                    if before is not None and after is not None:
+                        target += f" ({before:,} B -> {after:,} B)"
+                else:
+                    target = entry["url"]
+                console.print(f"{label} {entry['timestamp'][:19]} {entry['tool']:>8} {target}", markup=False)
         elif args.cron:
             queue = args.queue_file or storage.default_queue_path()
             with storage.claimed_queue(queue) as urls:

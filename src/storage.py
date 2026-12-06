@@ -1,9 +1,10 @@
-"""Settings, download history, and text queues for the local downloader."""
+"""Settings, activity history, and text queues for the local downloader."""
 
 import json
 import locale
 import os
 import shutil
+import time
 from collections import deque
 from contextlib import contextmanager
 from datetime import datetime
@@ -67,14 +68,24 @@ def _settings() -> dict:
 
 
 @contextmanager
-def _settings_write_lock():
-    """Serialize read/modify/write across GUI instances and the CLI."""
+def _state_write_lock(name: str):
+    """Serialize updates across GUI instances and the CLI."""
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    with (STATE_DIR / ".settings.lock").open("a+b") as lock:
+    with (STATE_DIR / name).open("a+b") as lock:
         lock.seek(0)
         if os.name == "nt":
             import msvcrt
-            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+            # LK_LOCK retries only once per second, exhausting all ten retries
+            # when several short writes arrive together.
+            deadline = time.monotonic() + 10
+            while True:
+                try:
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except PermissionError:
+                    if time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.025)
         else:
             import fcntl
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -83,7 +94,7 @@ def _settings_write_lock():
 
 
 def _update_setting(key: str, value) -> None:
-    with _settings_write_lock():
+    with _state_write_lock(".settings.lock"):
         settings = _settings()
         settings[key] = value
         with TemporaryDirectory(dir=STATE_DIR) as temporary:
@@ -150,12 +161,36 @@ def set_download_dir(value: str | Path) -> Path:
     return directory
 
 
+def _append_history(entry: dict) -> None:
+    with _state_write_lock(".history.lock"):
+        path = _import_legacy_file(HISTORY_NAME, HISTORY_NAME)
+        entry["timestamp"] = datetime.now().isoformat()
+        with path.open("a+b") as history:
+            # A legacy record or an interrupted write may lack its final newline.
+            if history.tell():
+                history.seek(-1, os.SEEK_END)
+                if history.read(1) != b"\n":
+                    history.write(b"\n")
+            history.write((json.dumps(entry) + "\n").encode("utf-8"))
+
+
 def log_download(url: str, status: str, tool: str, extra: str = "") -> None:
-    path = _import_legacy_file(HISTORY_NAME, HISTORY_NAME)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    entry = dict(url=url, status=status, tool=tool, timestamp=datetime.now().isoformat(), extra=extra)
-    with path.open("a", encoding="utf-8") as history:
-        history.write(json.dumps(entry) + "\n")
+    _append_history(dict(url=url, status=status, tool=tool, extra=extra))
+
+
+def _history_path(path: Path) -> str:
+    path = Path(os.path.abspath(path))
+    return path.relative_to(PROJECT_DIR).as_posix() if path.is_relative_to(PROJECT_DIR) else str(path)
+
+
+def log_conversion(mode: str, source: Path, output: Path | None = None, *, input_bytes: int | None = None,
+                   output_bytes: int | None = None, error: str = "") -> None:
+    labels = {"photo": "Photo", "image": "Photo", "gif": "GIF", "webp": "Animated WebP", "audio": "Audio"}
+    _append_history({
+        "kind": "conversion", "status": "success" if output is not None else "failed",
+        "tool": labels[mode], "sourcePath": _history_path(source), "path": _history_path(output) if output else "",
+        "inputBytes": input_bytes, "outputBytes": output_bytes, "error": error,
+    })
 
 
 def recent_history(n: int = 20) -> list[dict]:
@@ -171,8 +206,18 @@ def recent_history(n: int = 20) -> list[dict]:
                 continue
             if not isinstance(entry, dict) or entry.get("status") not in ("success", "failed"):
                 continue
-            if all(isinstance(entry.get(key), str) for key in ("timestamp", "tool", "url")):
-                entries.append(entry)
+            if not all(isinstance(entry.get(key), str) for key in ("timestamp", "tool")):
+                continue
+            if entry.get("kind") == "conversion":
+                if (not all(isinstance(entry.get(key), str) for key in ("sourcePath", "path", "error"))
+                        or not entry["sourcePath"] or (entry["status"] == "success" and not entry["path"])):
+                    continue
+                if any(value is not None and (type(value) is not int or value < 0)
+                       for value in (entry.get("inputBytes"), entry.get("outputBytes"))):
+                    continue
+            elif not isinstance(entry.get("url"), str):
+                continue
+            entries.append(entry)
     return list(entries)
 
 
